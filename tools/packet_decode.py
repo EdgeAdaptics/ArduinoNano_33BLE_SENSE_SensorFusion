@@ -60,16 +60,25 @@ class EdgePacket:
 
 
 def iter_packets(stream: BinaryIO) -> Iterable[EdgePacket]:
+    buffer = bytearray()
     while True:
-        chunk = stream.read(STRUCT_V2.size)
-        if not chunk:
-            break
-        if len(chunk) != STRUCT_V2.size:
-            raise ValueError(
-                f"Truncated packet: expected {STRUCT_V2.size} B, got {len(chunk)}"
-            )
-        yield EdgePacket.from_bytes(chunk)
-
+        chunk = stream.read(128)
+        if chunk:
+            buffer.extend(chunk)
+        if not buffer:
+            continue
+        while len(buffer) >= STRUCT_V2.size:
+            candidate = bytes(memoryview(buffer)[:STRUCT_V2.size])
+            try:
+                pkt = EdgePacket.from_bytes(candidate)
+            except struct.error:
+                del buffer[0]
+                continue
+            else:
+                del buffer[:STRUCT_V2.size]
+                yield pkt
+        while buffer and buffer[0] in b'{}"':
+            del buffer[0]
 
 def open_serial(port: str, baud: int):  # pragma: no cover
     try:
